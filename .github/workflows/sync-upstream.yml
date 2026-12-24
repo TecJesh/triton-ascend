@@ -195,11 +195,9 @@ jobs:
 
       # ── Install the sync workflow package + OpenCode CLI ────────────────
       - name: Install TA_main2main_workflow
-        env:
-          GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
         run: |
           rm -rf /tmp/ta-workflow
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/cosdt/triton-ascend-main2main.git" /tmp/ta-workflow
+          git clone "https://github.com:443/cosdt/triton-ascend-main2main.git" /tmp/ta-workflow
           cd /tmp/ta-workflow
           git fetch origin
           git checkout main
