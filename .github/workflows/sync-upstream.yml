@@ -334,7 +334,7 @@ jobs:
           }
 
           if [ ! -d ~/llvm-project/.git ]; then
-            retry git clone "${LLVM_REPO_URL}" ~/llvm-project
+            retry git clone --progress "${LLVM_REPO_URL}" ~/llvm-project
           fi
           cd ~/llvm-project
           # Optional pin: fetch and check out the requested commit
@@ -404,6 +404,7 @@ jobs:
           GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
           AI_BACKEND: opencode
           OPENCODE_API_KEY: ${{ secrets.LLM_API_KEY }}
+          TA_OPENCODE_MODEL: 火山AI网关/deepseek-v4-flash
           AUTO_STASH: "true"
           TA_LLVM20COMPAT_MAX_RETRIES: "6"
           TA_TEST_COMMANDS: |
