@@ -41,7 +41,7 @@ on:
         required: false
         default: true
       skip_baseline_llvm:
-        description: 'Skip baseline LLVM compilation (default true)'
+        description: 'Skip baseline LLVM compilation'
         required: false
         default: 'false'
       skip_build:
@@ -53,9 +53,9 @@ on:
         required: false
         default: 'false'
       skip_llvm20compat:
-        description: 'Skip LLVM 2.0 compatibility checks (default true)'
+        description: 'Skip LLVM 2.0 compatibility checks'
         required: false
-        default: 'true'
+        default: 'false'
       enable_triton_report:
         description: 'Enable triton-report MCP server setup'
         required: false
@@ -73,7 +73,8 @@ permissions:
 
 jobs:
   sync:
-    runs-on: [linux-aarch64-a3-800i-4, cn12-001]
+    # runs-on: [linux-aarch64-a3-800i-4, cn12-001]
+    runs-on: [linux-aarch64-a3-4, cn12-001]
     container:
       image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/triton:9.2.2-a3-ubuntu22.04-py3.11-clang20-v1
     timeout-minutes: 600
@@ -384,7 +385,7 @@ jobs:
           SKIP_BASELINE_LLVM: ${{ inputs.skip_baseline_llvm || 'false' }}
           SKIP_BUILD: ${{ inputs.skip_build || 'false' }}
           SKIP_E2E_TEST: ${{ inputs.skip_e2e_test || 'false' }}
-          SKIP_LLVM20COMPAT: ${{ inputs.skip_llvm20compat || 'true' }}
+          SKIP_LLVM20COMPAT: ${{ inputs.skip_llvm20compat || 'false' }}
           TA_EXTERNAL_TEST_ENABLED: "false"
           # Push branch + open PR when everything passes.
           PUSH_TO_GITHUB: "true"
