@@ -3,19 +3,18 @@
 # This is a THIN wrapper around the TA_main2main_workflow package. All the real
 # logic (detect gap → merge → AI resolve conflicts → build → NPU test → AI fix
 # retry loop → push branch → open PR) lives inside `ta-kickoff`.
-# The Action only provisions the environment and runs that one command, exactly
-# like running it locally the package is pinned to its `add_merge_ta_main_func` branch):
+# The Action only provisions the environment and runs that one command, exactly.
 #
 #   PUSH_TO_GITHUB=true \
 #   GITHUB_REPO=triton-lang/triton-ascend \
-#   AI_BACKEND=claude \
+#   AI_BACKEND=opencode \
 #   ta-kickoff
 #
 # The whole job runs on the self-hosted NPU runner inside the ascend CI
 # container (same image as integration-tests-ascend.yml).
 #
 # Required GitHub Secrets (Settings → Secrets and variables → Actions):
-#   ANTHROPIC_API_KEY  — DeepSeek API key (used via Anthropic-compatible API)
+#   LLM_API_KEY  — LLM API key (used via API)
 #   SYNC_PAT           — PAT with `repo` + `workflow` scope, used to push the
 #                        work branch and open the PR (falls back to GITHUB_TOKEN)
 
@@ -61,9 +60,11 @@ on:
         description: 'Enable triton-report MCP server setup'
         required: false
         default: 'false'
-  schedule:
-    # Weekly, Monday 03:17 UTC — off the :00 mark on purpose.
-    - cron: '17 3 * * 1'
+  # NOTE: schedule is temporarily disabled while the opencode migration is
+  # being debugged — re-enable once the manual runs are clean.
+  # schedule:
+  #   # Weekly, Monday 03:17 UTC — off the :00 mark on purpose.
+  #   - cron: '17 3 * * 1'
 
 permissions:
   contents: write
@@ -74,7 +75,7 @@ jobs:
   sync:
     runs-on: [linux-aarch64-a3-800i-4, cn12-001]
     container:
-      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/triton:8.5.0-a3-ubuntu22.04-py3.11-latest
+      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/triton:9.2.2-a3-ubuntu22.04-py3.11-clang20-v1
     timeout-minutes: 600
     env:
       PYTHON: "python3.11"
@@ -188,10 +189,66 @@ jobs:
             ~/.triton/json
             ~/.triton/nvidia
             ~/.ccache
-          key: ${{ runner.os }}-${{ runner.arch }}-cann8.5.0-ubuntu22.04-a3-py3.11-triton-${{ hashFiles('cmake/llvm-info.json', 'cmake/json-version.txt', 'cmake/nvidia-toolchain-version.json', 'third_party/ascend/patch/*.patch') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cann8.5.0-ubuntu22.04-a3-py3.11-triton-
+          key: ${{ runner.os }}-${{ runner.arch }}-cann9.2.2-ubuntu22.04-a3-py3.11-triton-${{ hashFiles('cmake/llvm-info.json', 'cmake/json-version.txt', 'cmake/nvidia-toolchain-version.json', 'third_party/ascend/patch/*.patch') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cann9.2.2-ubuntu22.04-a3-py3.11-triton-
 
-      # Config triton-report mcp serve
+      # ── Install the sync workflow package + OpenCode CLI ────────────────
+      - name: Install TA_main2main_workflow
+        run: |
+          rm -rf /tmp/ta-workflow
+          git clone https://github.com/cosdt/triton-ascend-main2main.git /tmp/ta-workflow
+          cd /tmp/ta-workflow
+          git fetch origin
+          git checkout main
+          pip install -r requirements.txt
+          ${PYTHON} -m pip install -e .
+          echo "TA workflow installed: $(ta-kickoff --help 2>&1 | head -1)"
+
+      # ── Install OpenCode CLI ─────────────────────
+      - name: Install OpenCode
+        shell: bash
+        run: |
+          set -e
+          if command -v opencode >/dev/null 2>&1; then
+            echo "opencode already present: $(opencode --version)"
+          else
+            echo "Installing OpenCode via the official installer..."
+            curl -fsSL https://opencode.ai/v2/install | bash
+          fi
+          # The installer drops the binary into ~/.opencode/bin; make it
+          # visible to this step AND all later steps (ta-kickoff needs `opencode`).
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.opencode/bin:$PATH"
+          opencode --version
+
+      # ── OpenCode config: fetched from the shared gitcode repo ───────────
+      - name: Configure OpenCode
+        shell: bash
+        env:
+          OPENCODE_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          set -e
+          if [ -z "${OPENCODE_API_KEY}" ]; then
+            echo "::error::OPENCODE_API_KEY is empty. Store the LLM API key in the LLM_API_KEY secret." >&2
+            exit 1
+          fi
+          mkdir -p ~/.config/opencode
+          curl -fsSL --retry 3 "https://gitcode.com/api/v5/repos/Operations_Blue/config/raw/opencode.json?ref=main" -o /tmp/opencode-remote.json
+          python3 - <<'EOF'
+          import json, os
+          with open("/tmp/opencode-remote.json", encoding="utf-8") as fh:
+              cfg = json.load(fh)
+          # The shared config only carries a placeholder key; wire it to the
+          # secret-injected env var instead of any literal value.
+          cfg["provider"]["火山AI网关"]["options"]["apiKey"] = "{env:OPENCODE_API_KEY}"
+          path = os.path.expanduser("~/.config/opencode/opencode.json")
+          with open(path, "w", encoding="utf-8") as fh:
+              json.dump(cfg, fh, indent=2)
+          print(f"OpenCode config written: {path}")
+          EOF
+          python3 -c "import json,sys; json.load(open(sys.argv[1])); print('OpenCode config OK')" ~/.config/opencode/opencode.json
+
+      # Config triton-report MCP server for OpenCode (off by default)
       - name: Set up triton-report MCP
         if: ${{ github.event.inputs.enable_triton_report == 'true' }}
         run: |
@@ -199,20 +256,16 @@ jobs:
           pip install -q -r /tmp/triton-report/requirements.txt
           python3 - <<'EOF'
           import json, os
-          path = os.path.expanduser("~/.claude.json")
+          path = os.path.expanduser("~/.config/opencode/opencode.json")
           cfg = {}
           if os.path.exists(path):
-              try:
-                  with open(path, encoding="utf-8") as fh:
-                      cfg = json.load(fh)
-              except Exception:
-                  cfg = {}
-          servers = cfg.setdefault("mcpServers", {})
+              with open(path, encoding="utf-8") as fh:
+                  cfg = json.load(fh)
+          servers = cfg.setdefault("mcp", {}).setdefault("servers", {})
           servers["triton-report"] = {
-              "type": "stdio",
-              "command": "python",
-              "args": [
-                  "-m", "src.mcp_server_app",
+              "type": "local",
+              "command": [
+                  "python", "-m", "src.mcp_server_app",
                   "--data-dir", "/tmp/triton-report/data",
                   "--ascend-repo-path", os.environ["GITHUB_WORKSPACE"],
               ],
@@ -220,45 +273,8 @@ jobs:
           }
           with open(path, "w", encoding="utf-8") as fh:
               json.dump(cfg, fh, indent=2)
-          print("Claude Code MCP servers:", json.dumps(cfg, indent=2))
+          print("OpenCode MCP servers:", json.dumps(cfg, indent=2))
           EOF
-
-      # ── Install the sync workflow package + Claude Code CLI ────────────────
-      - name: Install TA_main2main_workflow
-        run: |
-          # Self-hosted runners persist /tmp between jobs — start from a fresh
-          # clone, and pin the known-good branch.
-          rm -rf /tmp/ta-workflow
-          git clone https://github.com/TecJesh/main2main_workflow.git /tmp/ta-workflow
-          cd /tmp/ta-workflow
-          git fetch origin
-          git checkout add_merge_ta_main_func
-          pip install -r requirements.txt
-          ${PYTHON} -m pip install -e .
-          echo "TA workflow installed: $(ta-kickoff --help 2>&1 | head -1)"
-
-      - name: Install Claude Code
-        shell: bash
-        run: |
-          set -e
-          if command -v npm >/dev/null 2>&1; then
-            echo "Node already present: node=$(node -v 2>/dev/null) npm=$(npm -v 2>/dev/null)"
-          else
-            # The ascend CI container has no nodejs in apt; fetch the arm64
-            # prebuilt Node from the same Huawei mirror we already trust.
-            NODE_VER="v20.18.0"
-            NODE_DIR="node-${NODE_VER}-linux-arm64"
-            echo "Installing ${NODE_DIR} from Huawei mirror..."
-            curl -fL "https://repo.huaweicloud.com/nodejs/${NODE_VER}/${NODE_DIR}.tar.xz" -o /tmp/node.tar.xz
-            mkdir -p /usr/local/lib/nodejs
-            tar -xJf /tmp/node.tar.xz -C /usr/local/lib/nodejs
-            # Add to PATH for this step AND all later steps (ta-kickoff needs `claude`).
-            echo "/usr/local/lib/nodejs/${NODE_DIR}/bin" >> "$GITHUB_PATH"
-            export PATH="/usr/local/lib/nodejs/${NODE_DIR}/bin:$PATH"
-            echo "Installed node=$(node -v) npm=$(npm -v)"
-          fi
-          npm install -g @anthropic-ai/claude-code
-          echo "claude: $(command -v claude || echo '<not found>')"
 
       # ── Cached llvm-project source: skip the huge network clone ──────────
       # Restores the whole repo (full clone, history included) from the
@@ -369,13 +385,14 @@ jobs:
           SKIP_BUILD: ${{ inputs.skip_build || 'false' }}
           SKIP_E2E_TEST: ${{ inputs.skip_e2e_test || 'false' }}
           SKIP_LLVM20COMPAT: ${{ inputs.skip_llvm20compat || 'true' }}
+          TA_EXTERNAL_TEST_ENABLED: "false"
           # Push branch + open PR when everything passes.
           PUSH_TO_GITHUB: "true"
-          GITHUB_REPO: TecJesh/triton-ascend
-          TA_BASE_BRANCH: main2main-upgrade-3.8
+          GITHUB_REPO: triton-lang/triton-ascend
+          TA_BASE_BRANCH: dev/main-upgrade-main
           # PR opens against the same branch (package default happens to
           # match, but keep it explicit and in sync with TA_BASE_BRANCH).
-          TA_PR_BASE_BRANCH: main2main-upgrade-3.8
+          TA_PR_BASE_BRANCH: dev/main-upgrade-main
           # Base the work branch on `origin` — this checkout only has the
           # `origin` and `upstream-triton` remotes; the package default
           # `upstream-ascend` does not exist here (script sets "origin").
@@ -383,21 +400,15 @@ jobs:
           PR_AUTHOR: Sync
           PR_TYPE: feat
           GH_TOKEN: ${{ secrets.SYNC_PAT || secrets.GITHUB_TOKEN }}
-          # AI backend: Claude Code CLI wired to DeepSeek's Anthropic-compatible API.
-          AI_BACKEND: claude
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
-          ANTHROPIC_MODEL: deepseek-v4-pro[1m]
-          ANTHROPIC_DEFAULT_OPUS_MODEL: deepseek-v4-pro[1m]
-          ANTHROPIC_DEFAULT_SONNET_MODEL: deepseek-v4-pro[1m]
-          ANTHROPIC_DEFAULT_HAIKU_MODEL: deepseek-v4-flash
-          CLAUDE_CODE_SUBAGENT_MODEL: deepseek-v4-flash
-          CLAUDE_CODE_EFFORT_LEVEL: max
+          AI_BACKEND: opencode
+          OPENCODE_API_KEY: ${{ secrets.LLM_API_KEY }}
           AUTO_STASH: "true"
-          # Build parity with integration-tests-ascend.yml. build_test.py does
-          # os.environ.copy() before its own overrides, so any key it does NOT
-          # force is inherited from here. (DEBUG / TRITON_BUILD_UT are forced by
-          # build_test.py and CANNOT be overridden from the workflow.)
+          TA_LLVM20COMPAT_MAX_RETRIES: "6"
+          TA_TEST_COMMANDS: |
+            [
+              "pytest -n 8 --dist=loadfile --import-mode=importlib --override-ini=\"python_files=triton.*.py\" docs/zh/python-api/_examples/",
+              "pytest -sv -n 8 third_party/ascend/unittest/autotune_ut/"
+            ]
           TRITON_DISABLE_LINE_INFO: "1"
           CCACHE_COMPRESS: "true"
           TRITON_BUILD_WITH_O1: "true"
@@ -412,7 +423,7 @@ jobs:
           NUM_PROCS=16
           export MAX_JOBS NUM_PROCS
           echo "MAX_JOBS=$MAX_JOBS  NUM_PROCS=$NUM_PROCS"
-          # ta-kickoff has no --mode flag on the pinned add_merge_ta_main_func
+          # ta-kickoff has no --mode flag on the pinned main
           # branch — run it bare, exactly like the known-good script.
           ta-kickoff
 
