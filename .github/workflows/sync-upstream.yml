@@ -30,7 +30,7 @@ on:
       llvm_commit:
         description: 'llvm-project commit SHA to fetch and check out (leave empty for latest)'
         required: true
-        default: ''
+        default: '18f9e623e4c891ba31ff817c07197707ac9bc593'
       llvm_repo_url:
         description: 'llvm-project repo URL to clone (leave empty for default https://github.com/llvm/llvm-project.git)'
         required: false
@@ -39,7 +39,7 @@ on:
         description: 'Progressive merge: split commits into <=1000-line steps. Disable to skip planning and merge directly to the target commit in one step.'
         type: boolean
         required: false
-        default: true
+        default: false
       skip_baseline_llvm:
         description: 'Skip baseline LLVM compilation'
         required: false
@@ -97,9 +97,9 @@ jobs:
 
       - name: Configure git
         run: |
-          git config user.name  "TecJesh"
-          git config user.email "qdvm5gl@163.com"
-
+          git config user.name  "TA Sync Bot"
+          git config user.email "ta-sync-bot@users.noreply.github.com"
+          
       # ── GitHub CLI (needed by ta-kickoff for gh pr create) ─────────────────
       - name: Install GitHub CLI
         shell: bash
@@ -116,7 +116,7 @@ jobs:
       - name: Install TA_main2main_workflow
         run: |
           rm -rf /tmp/ta-workflow
-          git clone "https://github.com:443/cosdt/triton-ascend-main2main.git" /tmp/ta-workflow
+          git clone https://github.com/TecJesh/main2main_workflow.git /tmp/ta-workflow
           cd /tmp/ta-workflow
           git fetch origin
           git checkout main
