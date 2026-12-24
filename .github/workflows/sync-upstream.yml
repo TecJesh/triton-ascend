@@ -111,6 +111,18 @@ jobs:
           apt-get update
           apt-get install -y gh
           echo "gh installed: $(gh --version | head -1)"
+      
+      # ── Install the sync workflow package + OpenCode CLI ────────────────
+      - name: Install TA_main2main_workflow
+        run: |
+          rm -rf /tmp/ta-workflow
+          git clone "https://github.com:443/cosdt/triton-ascend-main2main.git" /tmp/ta-workflow
+          cd /tmp/ta-workflow
+          git fetch origin
+          git checkout main
+          pip install -r requirements.txt
+          ${PYTHON} -m pip install -e .
+          echo "TA workflow installed: $(ta-kickoff --help 2>&1 | head -1)"
 
       # ── Upstream triton remote (the flow fetches `upstream-triton`) ────────
       - name: Add upstream triton remote
@@ -193,17 +205,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cann9.2.2-ubuntu22.04-a3-py3.11-triton-${{ hashFiles('cmake/llvm-info.json', 'cmake/json-version.txt', 'cmake/nvidia-toolchain-version.json', 'third_party/ascend/patch/*.patch') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cann9.2.2-ubuntu22.04-a3-py3.11-triton-
 
-      # ── Install the sync workflow package + OpenCode CLI ────────────────
-      - name: Install TA_main2main_workflow
-        run: |
-          rm -rf /tmp/ta-workflow
-          git clone "https://github.com:443/cosdt/triton-ascend-main2main.git" /tmp/ta-workflow
-          cd /tmp/ta-workflow
-          git fetch origin
-          git checkout main
-          pip install -r requirements.txt
-          ${PYTHON} -m pip install -e .
-          echo "TA workflow installed: $(ta-kickoff --help 2>&1 | head -1)"
 
       # ── Install OpenCode CLI ─────────────────────
       - name: Install OpenCode
