@@ -97,8 +97,8 @@ jobs:
 
       - name: Configure git
         run: |
-          git config user.name  "TA Sync Bot"
-          git config user.email "ta-sync-bot@users.noreply.github.com"
+          git config user.name  "TecJesh"
+          git config user.email "qdvm5gl@163.com"
 
       # ── GitHub CLI (needed by ta-kickoff for gh pr create) ─────────────────
       - name: Install GitHub CLI
