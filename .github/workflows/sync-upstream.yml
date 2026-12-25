@@ -40,6 +40,11 @@ on:
         type: boolean
         required: false
         default: false
+      skip_llvm_clone:
+        description: 'Skip cloning llvm-project source'
+        type: boolean
+        required: true
+        default: false
       skip_baseline_llvm:
         description: 'Skip baseline LLVM compilation'
         required: false
@@ -295,6 +300,7 @@ jobs:
 
       # ── Clone llvm-project to ~ for IR patch generation ──────────────────
       - name: Clone llvm-project
+        if: ${{ !inputs.skip_llvm_clone }}
         shell: bash
         timeout-minutes: 60
         env:
@@ -407,6 +413,7 @@ jobs:
           TA_OPENCODE_MODEL: 火山AI网关/deepseek-v4-flash
           AUTO_STASH: "true"
           TA_LLVM20COMPAT_MAX_RETRIES: "6"
+          TA_USE_PREBUILT_LLVM: "true"
           TA_TEST_COMMANDS: |
             [
               "pytest -n 8 --dist=loadfile --import-mode=importlib --override-ini=\"python_files=triton.*.py\" docs/zh/python-api/_examples/",
