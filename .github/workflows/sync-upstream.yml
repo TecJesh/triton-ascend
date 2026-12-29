@@ -104,7 +104,7 @@ jobs:
         run: |
           git config user.name  "TA Sync Bot"
           git config user.email "ta-sync-bot@users.noreply.github.com"
-          
+
       # ── GitHub CLI (needed by ta-kickoff for gh pr create) ─────────────────
       - name: Install GitHub CLI
         shell: bash
@@ -116,7 +116,7 @@ jobs:
           apt-get update
           apt-get install -y gh
           echo "gh installed: $(gh --version | head -1)"
-      
+
       # ── Install the sync workflow package + OpenCode CLI ────────────────
       - name: Install TA_main2main_workflow
         run: |
@@ -422,6 +422,7 @@ jobs:
           TRITON_DISABLE_LINE_INFO: "1"
           CCACHE_COMPRESS: "true"
           TRITON_BUILD_WITH_O1: "true"
+          TA_BUILD_COMMAND: 'LLVM_SYSPATH=${LLVM_INSTALL_PREFIX} TRITON_BUILD_WITH_CCACHE=true TRITON_BUILD_WITH_CLANG_LLD=true TRITON_BUILD_PROTON=ON TRITON_BUILD_TD=OFF DEBUG=1 TRITON_WHEEL_NAME="triton-ascend" TRITON_APPEND_CMAKE_ARGS="-DTRITON_BUILD_UT=OFF" python3 setup.py install'
         run: |
           source /usr/local/Ascend/cann/set_env.sh || echo "warn: CANN set_env.sh not sourced"
           export PATH="/usr/local/bisheng/tools/bishengir/bin:$PATH"
