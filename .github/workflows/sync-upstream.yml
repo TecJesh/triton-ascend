@@ -240,7 +240,7 @@ jobs:
             exit 1
           fi
           mkdir -p ~/.config/opencode
-          curl -fsSL --retry 3 "https://gitcode.com/api/v5/repos/Operations_Blue/config/raw/opencode.json?ref=main" -o /tmp/opencode-remote.json
+          curl -fsSL --retry 3 "https://gitcode.com/Operations_Blue/config/blob/main/opencode.json" -o /tmp/opencode-remote.json
           python3 - <<'EOF'
           import json, os
           with open("/tmp/opencode-remote.json", encoding="utf-8") as fh:
